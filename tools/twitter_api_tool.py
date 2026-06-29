@@ -192,17 +192,32 @@ def _fetch_xquik_thread(tweet_id: str) -> str:
             f"Fetching Xquik conversation thread for ID: {tweet_id}", style="cyan"
         )
         thread_url = f"{XQUIK_BASE_URL}/api/v1/x/tweets/{tweet_id}/thread"
-        response = requests.get(thread_url, headers=headers, timeout=30)
-        response.raise_for_status()
-
-        data = response.json()
-        thread_tweets = data.get("tweets", [])
         seen_ids = {tweet.get("id") for tweet in all_tweets}
-        all_tweets.extend(
-            _normalize_xquik_tweet(tweet)
-            for tweet in thread_tweets
-            if tweet.get("id") not in seen_ids
-        )
+        cursor = None
+
+        while True:
+            params = {"cursor": cursor} if cursor else None
+            response = requests.get(
+                thread_url, headers=headers, params=params, timeout=30
+            )
+            response.raise_for_status()
+
+            data = response.json()
+            thread_tweets = data.get("tweets", [])
+            for tweet in thread_tweets:
+                tweet_id_value = tweet.get("id")
+                if tweet_id_value in seen_ids:
+                    continue
+
+                all_tweets.append(_normalize_xquik_tweet(tweet))
+                seen_ids.add(tweet_id_value)
+
+            if not data.get("has_next_page"):
+                break
+
+            cursor = data.get("next_cursor")
+            if not cursor:
+                break
     except requests.exceptions.RequestException as e:
         console.print(
             f"Warning: Network or API error fetching Xquik thread {tweet_id}: {e}",
