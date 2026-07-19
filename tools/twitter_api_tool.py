@@ -1,8 +1,8 @@
 import os
 import re
+from datetime import UTC, datetime
+
 import requests
-from datetime import datetime, timezone
-from typing import Optional
 from dotenv import load_dotenv
 from rich.console import Console
 
@@ -11,26 +11,24 @@ console = Console()
 
 TWITTERAPI_BASE_URL = "https://api.twitterapi.io"
 XQUIK_BASE_URL = os.getenv("XQUIK_BASE_URL", "https://xquik.com").rstrip("/")
+REQUEST_TIMEOUT_SECONDS = 30
 
 
-def _parse_twitter_datetime(datetime_str: str) -> datetime:
+def _parse_twitter_datetime(datetime_str: str | None) -> datetime:
     """Parses Twitter's datetime string into a timezone-aware datetime object."""
-    if datetime_str.endswith("Z"):
-        try:
-            return datetime.fromisoformat(datetime_str.replace("Z", "+00:00"))
-        except ValueError:
-            console.print(f"Error parsing datetime string: {datetime_str}", style="red")
-            return datetime.fromtimestamp(0, tz=timezone.utc)
-
     try:
-        dt_naive = datetime.strptime(datetime_str, "%a %b %d %H:%M:%S +0000 %Y")
-        return dt_naive.replace(tzinfo=timezone.utc)
-    except ValueError:
+        if datetime_str and datetime_str.endswith("Z"):
+            return datetime.fromisoformat(datetime_str)
+
+        if datetime_str:
+            return datetime.strptime(datetime_str, "%a %b %d %H:%M:%S %z %Y")
+    except (TypeError, ValueError):
         console.print(f"Error parsing datetime string: {datetime_str}", style="red")
-        return datetime.fromtimestamp(0, tz=timezone.utc)
+
+    return datetime.fromtimestamp(0, tz=UTC)
 
 
-def _extract_tweet_id(url: str) -> Optional[str]:
+def _extract_tweet_id(url: str) -> str | None:
     match = re.search(r"/status(?:es)?/(\d+)", url)
     if not match:
         return None
@@ -49,7 +47,7 @@ def _format_tweets(all_tweets: list[dict]) -> str:
     for i, tweet in enumerate(all_tweets):
         author_info = tweet.get("author", {})
         username = author_info.get("userName", "unknown_user")
-        created_at_str = tweet.get("createdAt", "Unknown time")
+        created_at_str = tweet.get("createdAt") or "Unknown time"
         text = tweet.get("text", "").strip()
 
         line = f"Tweet {i + 1}/{len(all_tweets)} by @{username} ({created_at_str}):\n{text}\n---"
@@ -58,7 +56,7 @@ def _format_tweets(all_tweets: list[dict]) -> str:
     return "\n".join(output_lines).strip()
 
 
-def _normalize_xquik_tweet(tweet: dict, author: Optional[dict] = None) -> dict:
+def _normalize_xquik_tweet(tweet: dict, author: dict | None = None) -> dict:
     normalized = dict(tweet)
     tweet_author = normalized.get("author")
     if not isinstance(tweet_author, dict):
@@ -87,7 +85,12 @@ def _fetch_twitterapi_thread(tweet_id: str) -> str:
         console.print(f"Fetching main tweet ID: {tweet_id}", style="cyan")
         main_tweet_url = f"{TWITTERAPI_BASE_URL}/twitter/tweets"
         params = {"tweet_ids": [tweet_id]}
-        response = requests.get(main_tweet_url, headers=headers, params=params)
+        response = requests.get(
+            main_tweet_url,
+            headers=headers,
+            params=params,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
         response.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
 
         data = response.json()
@@ -105,7 +108,7 @@ def _fetch_twitterapi_thread(tweet_id: str) -> str:
 
     except requests.exceptions.RequestException as e:
         return f"Error: Network or API error fetching main tweet {tweet_id}: {e}"
-    except Exception as e:
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
         return f"Error: Unexpected error processing main tweet response: {e}"
 
     if conversation_id and conversation_id != tweet_id:
@@ -120,7 +123,12 @@ def _fetch_twitterapi_thread(tweet_id: str) -> str:
                 # Add other filters if needed, like 'since_id' using the main tweet ID?
                 # Check API docs for best way to get replies *after* the main tweet
             }
-            response = requests.get(thread_url, headers=headers, params=params)
+            response = requests.get(
+                thread_url,
+                headers=headers,
+                params=params,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
             response.raise_for_status()
 
             data = response.json()
@@ -149,7 +157,7 @@ def _fetch_twitterapi_thread(tweet_id: str) -> str:
                 style="yellow",
             )
             # Proceed with only the main tweet
-        except Exception as e:
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
             console.print(
                 f"Warning: Unexpected error processing conversation thread response: {e}",
                 style="yellow",
@@ -167,13 +175,15 @@ def _fetch_xquik_thread(tweet_id: str) -> str:
     if not api_key:
         return "Error: XQUIK_API_KEY not found in environment variables."
 
-    headers = {"X-API-Key": api_key}
+    headers = {"x-api-key": api_key}
     all_tweets = []
 
     try:
         console.print(f"Fetching Xquik main tweet ID: {tweet_id}", style="cyan")
         main_tweet_url = f"{XQUIK_BASE_URL}/api/v1/x/tweets/{tweet_id}"
-        response = requests.get(main_tweet_url, headers=headers, timeout=30)
+        response = requests.get(
+            main_tweet_url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS
+        )
         response.raise_for_status()
 
         data = response.json()
@@ -184,7 +194,7 @@ def _fetch_xquik_thread(tweet_id: str) -> str:
         all_tweets.append(_normalize_xquik_tweet(tweet, data.get("author")))
     except requests.exceptions.RequestException as e:
         return f"Error: Network or API error fetching main tweet {tweet_id}: {e}"
-    except Exception as e:
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
         return f"Error: Unexpected error processing main tweet response: {e}"
 
     try:
@@ -193,12 +203,16 @@ def _fetch_xquik_thread(tweet_id: str) -> str:
         )
         thread_url = f"{XQUIK_BASE_URL}/api/v1/x/tweets/{tweet_id}/thread"
         seen_ids = {tweet.get("id") for tweet in all_tweets}
+        seen_cursors = set()
         cursor = None
 
         while True:
             params = {"cursor": cursor} if cursor else None
             response = requests.get(
-                thread_url, headers=headers, params=params, timeout=30
+                thread_url,
+                headers=headers,
+                params=params,
+                timeout=REQUEST_TIMEOUT_SECONDS,
             )
             response.raise_for_status()
 
@@ -215,15 +229,18 @@ def _fetch_xquik_thread(tweet_id: str) -> str:
             if not data.get("has_next_page"):
                 break
 
-            cursor = data.get("next_cursor")
-            if not cursor:
+            next_cursor = data.get("next_cursor")
+            if not next_cursor or next_cursor in seen_cursors:
                 break
+
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
     except requests.exceptions.RequestException as e:
         console.print(
             f"Warning: Network or API error fetching Xquik thread {tweet_id}: {e}",
             style="yellow",
         )
-    except Exception as e:
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
         console.print(
             f"Warning: Unexpected error processing Xquik thread response: {e}",
             style="yellow",
