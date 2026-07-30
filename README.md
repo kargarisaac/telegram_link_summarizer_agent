@@ -24,7 +24,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
 *   **LLM Routing:** Uses a BAML LLM function (`RouteRequest`) to determine the type of link (Webpage, PDF, Twitter, LinkedIn, Unsupported).
 *   **Web Search/Extraction:** Uses Tavily for standard webpage content extraction.
 *   **PDF Support:** Can process and summarize PDF documents found at URLs.
-*   **Twitter/X Support:** Fetches tweet content (including threads) using the `twitterapi.io` service.
+*   **Twitter/X Support:** Fetches tweet content and threads using `twitterapi.io` or the optional Xquik provider.
 *   **LinkedIn Support:** Extracts content from LinkedIn post URLs using Playwright and AgentQL.
 *   **Agentic Workflow:** Leverages LangGraph for a multi-step reasoning process.
 *   **BAML Integration:** Uses BAML for structured output generation (summaries and routing).
@@ -35,7 +35,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
 *   **Routing/Summarization:** BAML (Boundary) + LLM (e.g., Gemini, Deepseek)
 *   **Orchestration:** LangGraph
 *   **YouTube Extraction:** `playwright`, `agentql`
-*   **Twitter/X API:** `twitterapi.io` via `requests`
+*   **Twitter/X API:** `twitterapi.io` or Xquik via `requests`
 *   **Web Extraction:** Tavily Search SDK
 *   **LinkedIn Extraction:** `playwright`, `agentql`
 *   **PDF Extraction:** PyMuPDF (`fitz`)
@@ -77,6 +77,10 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
     # Tools
     TAVILY_API_KEY="your_tavily_api_key"
     TWITTER_API_IO_KEY="your_twitterapi.io_api_key" # API Key for twitterapi.io service
+    # Optional Xquik provider. twitterapi.io remains the default.
+    # TWITTER_PROVIDER="xquik"
+    # XQUIK_API_KEY="your_xquik_api_key"
+    # XQUIK_BASE_URL="https://xquik.com"
     AGENTQL_API_KEY="your_agentql_api_key" # API Key for AgentQL
 
     # --- Telegram Bot Configuration ---
@@ -121,8 +125,11 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
     ```
     **Important:** 
     *   Get your `TWITTER_API_IO_KEY` from [twitterapi.io](https://twitterapi.io/).
+    *   To use Xquik instead, set `TWITTER_PROVIDER=xquik` and add `XQUIK_API_KEY`. See the [Xquik API setup guide](https://docs.xquik.com/api-reference/overview).
     *   Ensure your chosen LLM API Key (`GEMINI_API_KEY` or `DEEPSEEK_API_KEY`) is uncommented and valid.
     *   Keep your `.env` file secure and do not commit it. The `.gitignore` should exclude `.env`.
+
+    Xquik is an independent third-party service. Not affiliated with X Corp. "Twitter" and "X" are trademarks of X Corp.
 
 ## ▶️ Usage
 
