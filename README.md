@@ -24,7 +24,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
 *   **LLM Routing:** Uses a BAML LLM function (`RouteRequest`) to determine the type of link (Webpage, PDF, Twitter, LinkedIn, Unsupported).
 *   **Web Search/Extraction:** Uses Tavily for standard webpage content extraction.
 *   **PDF Support:** Can process and summarize PDF documents found at URLs.
-*   **Twitter/X Support:** Fetches tweet content (including threads) using the `twitterapi.io` service.
+*   **Twitter/X Support:** Fetches tweet content (including threads) using the configured X reader.
 *   **LinkedIn Support:** Extracts content from LinkedIn post URLs using Playwright and AgentQL.
 *   **Agentic Workflow:** Leverages LangGraph for a multi-step reasoning process.
 *   **BAML Integration:** Uses BAML for structured output generation (summaries and routing).
@@ -35,7 +35,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
 *   **Routing/Summarization:** BAML (Boundary) + LLM (e.g., Gemini, Deepseek)
 *   **Orchestration:** LangGraph
 *   **YouTube Extraction:** `playwright`, `agentql`
-*   **Twitter/X API:** `twitterapi.io` via `requests`
+*   **Twitter/X API:** Blipbird via `requests`
 *   **Web Extraction:** Tavily Search SDK
 *   **LinkedIn Extraction:** `playwright`, `agentql`
 *   **PDF Extraction:** PyMuPDF (`fitz`)
@@ -76,7 +76,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
 
     # Tools
     TAVILY_API_KEY="your_tavily_api_key"
-    TWITTER_API_IO_KEY="your_twitterapi.io_api_key" # API Key for twitterapi.io service
+    BLIPBIRD_API_KEY="your_blipbird_key"
     AGENTQL_API_KEY="your_agentql_api_key" # API Key for AgentQL
 
     # --- Telegram Bot Configuration ---
@@ -120,7 +120,7 @@ An agentic Telegram bot designed to summarize web links (articles, papers, tweet
     # TELEGRAM_WEBHOOK_SECRET_TOKEN="your_strong_random_secret_token"
     ```
     **Important:** 
-    *   Get your `TWITTER_API_IO_KEY` from [twitterapi.io](https://twitterapi.io/).
+    *   TwitterAPI.io discontinued service (HTTP 410). Set a separate `BLIPBIRD_API_KEY` to enable paid X link reads. It takes precedence over the legacy `TWITTER_API_IO_KEY`, which stays on its original host. For Cloud Run, replace the old secret name in both setup scripts with `BLIPBIRD_API_KEY` and provision it separately.
     *   Ensure your chosen LLM API Key (`GEMINI_API_KEY` or `DEEPSEEK_API_KEY`) is uncommented and valid.
     *   Keep your `.env` file secure and do not commit it. The `.gitignore` should exclude `.env`.
 
@@ -307,7 +307,7 @@ USE_POLLING="true"
 DEEPSEEK_API_KEY="your_deepseek_api_key"
 # GEMINI_API_KEY="your_google_gemini_api_key"
 TAVILY_API_KEY="your_tavily_api_key"
-TWITTER_API_IO_KEY="your_twitterapi.io_api_key"
+BLIPBIRD_API_KEY="your_blipbird_key"
 AGENTQL_API_KEY="your_agentql_api_key"
 
 # --- Telegram Bot Configuration ---

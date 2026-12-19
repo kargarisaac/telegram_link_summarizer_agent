@@ -27,7 +27,7 @@ def _parse_twitter_datetime(datetime_str: str) -> datetime:
 
 def fetch_tweet_thread(url: str) -> str:
     """
-    Fetches the content of a tweet and its potential thread using twitterapi.io.
+    Fetches the content of a tweet and its potential thread using the configured X reader.
 
     Args:
         url: The URL of the tweet.
@@ -35,13 +35,30 @@ def fetch_tweet_thread(url: str) -> str:
     Returns:
         A string containing the formatted tweet thread, or an error message starting with "Error:".
     """
-    API_BASE_URL = "https://api.twitterapi.io"
-    # Try reading with underscore first (common in container envs), fallback to hyphen
-    API_KEY = os.getenv("TWITTER_API_IO_KEY")
+    blipbird_key = os.getenv("BLIPBIRD_API_KEY", "").strip()
+    api_base = "https://api.blipbird.com" if blipbird_key else "https://api.twitterapi.io"
+    api_key = blipbird_key or os.getenv("TWITTER_API_IO_KEY", "").strip()
+    if not api_key:
+        return "Error: Set BLIPBIRD_API_KEY to fetch X links."
 
-    if not API_KEY:
-        # Update error message to reflect both attempts
-        return "Error: TWITTER_API_IO_KEY not found in environment variables."
+    def read_tweets(path, params):
+        response = requests.get(
+            api_base + path, headers={"X-API-Key": api_key}, params=params,
+            timeout=30, allow_redirects=False,
+        )
+        if response.status_code == 410 and not blipbird_key:
+            raise ValueError("TwitterAPI.io discontinued service (410). Set BLIPBIRD_API_KEY.")
+        if response.status_code != 200:
+            raise ValueError(f"X request returned HTTP {response.status_code}")
+        data = response.json()
+        if data.get("status") in ("error", "failed") or data.get("error"):
+            raise ValueError("X provider rejected the request")
+        tweets = data.get("tweets")
+        if tweets is None and isinstance(data.get("data"), dict):
+            tweets = data["data"].get("tweets")
+        if not isinstance(tweets, list):
+            raise ValueError("Invalid tweet response")
+        return tweets
 
     # 1. Extract Tweet ID
     match = re.search(r"/status(?:es)?/(\d+)", url)
@@ -50,7 +67,6 @@ def fetch_tweet_thread(url: str) -> str:
     tweet_id = match.group(1)
     console.print(f"Extracted Tweet ID: {tweet_id}", style="cyan")
 
-    headers = {"X-API-Key": API_KEY}
     all_tweets = []
     conversation_id = None
     main_tweet_data = None
@@ -58,18 +74,11 @@ def fetch_tweet_thread(url: str) -> str:
     # 2. Fetch the main tweet
     try:
         console.print(f"Fetching main tweet ID: {tweet_id}", style="cyan")
-        main_tweet_url = f"{API_BASE_URL}/twitter/tweets"
-        params = {"tweet_ids": [tweet_id]}
-        response = requests.get(main_tweet_url, headers=headers, params=params)
-        response.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
+        tweets = read_tweets("/twitter/tweets", {"tweet_ids": tweet_id})
+        main_tweet_data = next((t for t in tweets if str(t.get("id")) == tweet_id), None)
+        if main_tweet_data is None:
+            return f"Error: Requested tweet {tweet_id} was not returned."
 
-        data = response.json()
-
-        if data.get("status") != "success" or not data.get("tweets"):
-            error_msg = data.get("msg", "Unknown error")
-            return f"Error: Failed to fetch main tweet {tweet_id}. API Status: {data.get('status')}, Msg: {error_msg}"
-
-        main_tweet_data = data["tweets"][0]
         all_tweets.append(main_tweet_data)
         conversation_id = main_tweet_data.get("conversationId")
         console.print(
@@ -88,35 +97,11 @@ def fetch_tweet_thread(url: str) -> str:
             console.print(
                 f"Fetching conversation thread ID: {conversation_id}", style="cyan"
             )
-            thread_url = f"{API_BASE_URL}/twitter/tweet/advanced_search"
-            params = {
-                "query": f"conversation_id:{conversation_id}",
-                # Optionally add 'sort_order': 'recency' if API supports it for chronological order
-                # Add other filters if needed, like 'since_id' using the main tweet ID?
-                # Check API docs for best way to get replies *after* the main tweet
-            }
-            response = requests.get(thread_url, headers=headers, params=params)
-            response.raise_for_status()
-
-            data = response.json()
-
-            if data.get("status") == "success" and data.get("tweets"):
-                thread_tweets = data["tweets"]
-                # Filter out the main tweet if it's included in the conversation results
-                filtered_thread_tweets = [
-                    t for t in thread_tweets if t.get("id") != tweet_id
-                ]
-                all_tweets.extend(filtered_thread_tweets)
-                console.print(
-                    f"Fetched {len(filtered_thread_tweets)} additional tweets in conversation.",
-                    style="green",
-                )
-            elif data.get("status") != "success":
-                console.print(
-                    f"Warning: Failed to fetch conversation thread {conversation_id}. API Status: {data.get('status')}, Msg: {data.get('msg', 'Unknown error')}",
-                    style="yellow",
-                )
-                # Proceed with only the main tweet
+            thread_tweets = read_tweets(
+                "/twitter/tweet/advanced_search",
+                {"query": f"conversation_id:{conversation_id}", "queryType": "Latest"},
+            )
+            all_tweets.extend(t for t in thread_tweets if str(t.get("id")) != tweet_id)
 
         except requests.exceptions.RequestException as e:
             console.print(
